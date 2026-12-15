@@ -139,9 +139,14 @@ function outcome(s) {
   return { head: `${list(winners)} ${winners.length > 1 ? 'win' : 'wins'} the round` };
 }
 
-function renderStatus() {
-  const s = state, me = meOf(s), box = $('#status');
-  box.replaceChildren();
+// Rebuild a status line off-screen and swap it in only when it changed, so polls and tab-ins do not replay its entrance animation.
+function commit(real, build) {
+  const tmp = document.createElement('div'); build(tmp);
+  if (tmp.innerHTML !== real.innerHTML) real.replaceChildren(...tmp.childNodes);
+}
+function renderStatus() { commit($('#status'), buildStatus); }
+function buildStatus(box) {
+  const s = state, me = meOf(s);
   if (s.finished) {
     if (!finishedAt) finishedAt = Date.now();
     const wrap = el('div', 'result');
@@ -480,8 +485,9 @@ function applyWatch(s) {
   if (newRound) toast(`Round ${s.round} — go!`);
   clearTimeout(stT); stT = setTimeout(renderWatchStatus, fresh || newRound ? 0 : 1000);
 }
-function renderWatchStatus() {
-  const s = wState, box = $('#wStatus'); box.replaceChildren();
+function renderWatchStatus() { commit($('#wStatus'), buildWatchStatus); }
+function buildWatchStatus(box) {
+  const s = wState;
   if (s.finished) {
     const solvers = s.players.filter(p => p.solved);
     let head = 'Nobody got it';
