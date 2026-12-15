@@ -15,6 +15,7 @@ let player = store.get('wv_player', null);
 const settings = Object.assign({ nudge: true, sound: true }, store.get('wv_settings', {}));
 let watching = false, wState = null;
 let state = null, code = null, cur = '', busy = false, channel = null, pollT = null, finishedAt = 0, kbT = null, stT = null;
+let client = null, liveCh = null, typeT = null; const typing = {}; // typing: player id -> { round, row, text } as they type
 
 // ---------- backend ----------
 async function rpc(fn, body, keepalive) {
@@ -192,13 +193,15 @@ function renderOpps(anim) {
     const n = cnt(p), shown = p.guesses.length, open = s.finished || isDone(meOf(s));
     card.querySelector('.st').textContent = p.solved ? `Solved in ${shown}` : n >= 6 && open ? 'Out of guesses' : !p.online ? 'Away' : s.finished ? 'Sat this one out'
       : n > shown ? `Guess ${n} locked in` : n ? `${n} of 6 played` : 'Thinking…';
-    const cells = card.querySelector('.mini').children;
+    const cells = card.querySelector('.mini').children, live = open ? liveText(p, s.round) : '';
     for (let i = 0; i < 30; i++) {
       const g = p.guesses[Math.floor(i / 5)], c = cells[i], m = g ? g.marks[i % 5] : '';
       if (!anim) c.classList.remove('wave');
       if (m) c.dataset.mark = m; else delete c.dataset.mark;
       c.classList.toggle('lock', !g && Math.floor(i / 5) < n);
-      c.textContent = g && g.word ? g.word[i % 5] : '';
+      const lv = !g && Math.floor(i / 5) === n ? live[i % 5] || '' : '';
+      c.classList.toggle('live', !!lv);
+      c.textContent = g && g.word ? g.word[i % 5] : lv;
     }
   });
   [...box.querySelectorAll('.opp')].forEach(c => { if (!seen.has(c.dataset.id)) c.remove(); });
@@ -326,7 +329,7 @@ function applyState(s, initial) {
   const newRound = prev && !initial && s.round > prev.round;
   let launch = null;
   if (newRound) { cur = ''; launch = prepareSweep(); }
-  state = s;
+  state = s; syncLive();
   render({ noAnim: initial || newRound });
   if (launch) { launch(); toast(`Round ${s.round} — go!`); }
   else if (prev && !initial) nudges(prev, s);
@@ -395,6 +398,7 @@ function press(k) {
   else return;
   const tiles = $('#board').children, r = me.guesses.length;
   for (let c = 0; c < 5; c++) setTile(tiles[r * 5 + c], cur[c] || '', '', c, true);
+  sendTyping();
 }
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -434,10 +438,53 @@ async function enterRoom(joinCode) {
 }
 function connect(announce) {
   try {
-    const client = window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: false } });
+    client = window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: false } });
     channel = client.channel('wv:' + code, { config: { broadcast: { self: false } } });
-    channel.on('broadcast', { event: 'poke' }, refresh).subscribe(st => { if (st === 'SUBSCRIBED' && announce) poke(); });
+    channel.on('broadcast', { event: 'poke' }, refresh).on('broadcast', { event: 'sync' }, () => sendTyping(true))
+      .subscribe(st => { if (st === 'SUBSCRIBED' && announce) poke(); });
   } catch { channel = null; }
+  syncLive();
+}
+
+// ---------- live typing ----------
+// Players post their in-progress row to a second channel without joining it. Only spectators and players who
+// have finished the round listen there, so anyone still guessing never receives a rival's keystrokes.
+function liveText(p, round) {
+  const t = typing[p.id];
+  return t && !isDone(p) && t.round === round && t.row === cnt(p) ? t.text : '';
+}
+function sendTyping(force) {
+  if (watching || !state || !code) return;
+  const me = meOf(state);
+  if (!me || isDone(me)) return;
+  if (force && !cur) return;
+  if (typeT) return;
+  typeT = setTimeout(() => {
+    typeT = null;
+    const now = state && meOf(state);
+    if (!now || isDone(now)) return;
+    fetch(SUPA_URL + '/realtime/v1/api/broadcast', {
+      method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ topic: 'wv-live:' + code, event: 'typing', payload: { id: state.me, round: state.round, row: now.guesses.length, text: cur } }] }),
+    }).catch(() => {});
+  }, 90);
+}
+function syncLive() {
+  if (!client || !code) return;
+  const me = !watching && state ? meOf(state) : null;
+  const want = watching || (!!me && isDone(me));
+  if (want && !liveCh) {
+    liveCh = client.channel('wv-live:' + code);
+    liveCh.on('broadcast', { event: 'typing' }, m => {
+      const p = m.payload || {};
+      if (typeof p.id !== 'string' || typeof p.text !== 'string' || !/^[a-z]{0,5}$/.test(p.text)) return;
+      typing[p.id] = { round: p.round, row: p.row, text: p.text };
+      if (watching) { if (wState) applyWatch(wState); } else if (state) renderOpps(true);
+    }).subscribe(st => { if (st === 'SUBSCRIBED') try { channel && channel.send({ type: 'broadcast', event: 'sync', payload: {} }); } catch {} });
+  } else if (!want && liveCh) {
+    client.removeChannel(liveCh); liveCh = null;
+    for (const k in typing) delete typing[k];
+  }
 }
 
 // ---------- spectator mode: every board, letters included, read-only ----------
@@ -474,16 +521,16 @@ function applyWatch(s) {
     const k = cnt(p), shown = p.guesses.length, t = s.tally[p.id];
     const st = p.solved ? `Solved in ${shown}` : shown >= 6 ? 'Out of guesses' : k > shown ? `Guess ${k} locked in` : !p.online ? 'Away' : s.finished ? 'Sat this one out' : k ? `${k} of 6 played` : 'Thinking…';
     card.querySelector('.st').textContent = st + (t && t.played ? ` · ${t.w} won${t.t ? ', ' + t.t + ' tied' : ''}` : '');
-    const tiles = card.querySelector('.wboard').children;
+    const tiles = card.querySelector('.wboard').children, live = liveText(p, s.round);
     for (let i = 0; i < 30; i++) {
       const g = p.guesses[Math.floor(i / 5)], c = i % 5;
-      setTile(tiles[i], g ? g.word[c] : '', g ? g.marks[c] : '', c, !fresh && !newRound);
+      setTile(tiles[i], g ? g.word[c] : Math.floor(i / 5) === k ? live[c] || '' : '', g ? g.marks[c] : '', c, !fresh && !newRound);
       tiles[i].classList.toggle('lock', !g && Math.floor(i / 5) < k);
       if (newRound) { const tl = tiles[i]; tl.style.animationDelay = (c * 70 + Math.floor(i / 5) * 45) + 'ms'; void tl.offsetWidth; tl.classList.add('wave'); }
     }
   });
   if (newRound) toast(`Round ${s.round} — go!`);
-  clearTimeout(stT); stT = setTimeout(renderWatchStatus, fresh || newRound ? 0 : 1000);
+  if (prev !== s) { clearTimeout(stT); stT = setTimeout(renderWatchStatus, fresh || newRound ? 0 : 1000); }
 }
 function renderWatchStatus() { commit($('#wStatus'), buildWatchStatus); }
 function buildWatchStatus(box) {

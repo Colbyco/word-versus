@@ -111,6 +111,7 @@ header{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:
 .mini{display:grid;grid-template-columns:repeat(5,22px);gap:3px}
 .mini i{width:22px;height:22px;border-radius:5px;background:#0e0f18;border:1px solid var(--line);display:grid;place-items:center;font:800 11px/1 inherit;font-style:normal;text-transform:uppercase;color:#fff;transition:background .3s,border-color .3s}
 .mini i[data-mark]{background:var(--face);border-color:var(--face)}
+.mini i.live{border-color:#6b6f92;background:#1b1d2e}
 .lonely{color:var(--muted);font-size:14px;border:1px dashed var(--line);border-radius:18px;padding:16px}
 
 /* spectator */
