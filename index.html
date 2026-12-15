@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Word Versus</title>
+<meta name="description" content="A head-to-head five-letter word duel. Same word, same pace, one winner.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c6cff'/%3E%3Cpath d='M7 10l4 12 5-9 5 9 4-12' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="fx" aria-hidden="true"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<main id="home" hidden>
+  <h1 class="mark big">WORD<span>VERSUS</span></h1>
+  <p class="tag">Same secret word. Same pace. Fewest guesses wins the round.</p>
+  <div class="card">
+    <label for="nameIn">Your name</label>
+    <input id="nameIn" maxlength="16" autocomplete="nickname" placeholder="e.g. Sam" spellcheck="false">
+    <p id="invite" class="invite" hidden></p>
+    <button id="createBtn" class="btn primary">Start a match</button>
+    <div class="or"><span>or join with a code</span></div>
+    <div class="joinrow">
+      <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
+      <button id="joinBtn" class="btn">Join</button>
+    </div>
+  </div>
+  <ul class="how">
+    <li>Everyone guesses the same five-letter word, six tries each.</li>
+    <li>Nobody gets ahead: you play guess for guess with your rival.</li>
+    <li>You see their colours, not their letters — until you finish.</li>
+  </ul>
+</main>
+
+<div id="game" hidden>
+  <header>
+    <a class="mark" href="./">WORD<span>VERSUS</span></a>
+    <span id="roundTag" class="chip quiet">Round 1</span>
+    <span class="grow"></span>
+    <button id="roomChip" class="chip" title="Copy invite link">Room <b id="roomCode"></b>
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M9 9h10v10H9zM5 15V5h10"/></svg>
+    </button>
+    <button id="gear" class="icon" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    </button>
+  </header>
+  <div class="layout">
+    <aside id="record" aria-label="Your record">
+      <section class="panel">
+        <h2>Head to head</h2>
+        <div id="h2h"></div>
+      </section>
+      <section class="panel">
+        <h2>Your guess spread</h2>
+        <div id="hist"></div>
+        <p id="histSum" class="sum"></p>
+      </section>
+    </aside>
+    <section id="center">
+      <div id="board" aria-label="Your board"></div>
+      <div id="status"></div>
+      <div id="kb" aria-label="Keyboard"></div>
+    </section>
+    <aside id="opps" aria-label="Opponents"></aside>
+  </div>
+</div>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <label class="row"><span>Nudge me when my opponent answers</span><input type="checkbox" id="setNudge" class="switch"></label>
+    <label class="row"><span>Nudge sound</span><input type="checkbox" id="setSound" class="switch"></label>
+    <label class="stack"><span>Display name</span><input id="setName" maxlength="16" spellcheck="false"></label>
+    <details>
+      <summary>Play as me on another device</summary>
+      <p class="small">Your record is tied to this player key — no password needed. Copy it, then paste it on the other device.</p>
+      <div class="joinrow"><input id="keyOut" readonly><button type="button" id="keyCopy" class="btn">Copy</button></div>
+      <div class="joinrow"><input id="keyIn" placeholder="Paste a player key" spellcheck="false"><button type="button" id="keyUse" class="btn">Use</button></div>
+    </details>
+    <button class="btn primary" value="ok">Done</button>
+  </form>
+</dialog>
+
+<script src="words.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
