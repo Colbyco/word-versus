@@ -30,7 +30,7 @@
   <ul class="how">
     <li>Everyone guesses the same five-letter word, six tries each.</li>
     <li>Nobody gets ahead: you play guess for guess with your rival.</li>
-    <li>You see their colours, not their letters — until you finish.</li>
+    <li>Each guess is revealed to both of you only once you have both locked it in.</li>
   </ul>
 </main>
 
@@ -63,7 +63,10 @@
       <div id="status"></div>
       <div id="kb" aria-label="Keyboard"></div>
     </section>
-    <aside id="opps" aria-label="Opponents"></aside>
+    <aside id="side">
+      <div id="opps" aria-label="Opponents"></div>
+      <div id="defn" class="defn" hidden aria-live="polite"></div>
+    </aside>
   </div>
 </div>
 
@@ -77,6 +80,7 @@
     </button>
   </header>
   <div id="wStatus" role="status" aria-live="polite"></div>
+  <div id="wDefn" class="defn" hidden></div>
   <div id="wGrid"></div>
 </div>
 

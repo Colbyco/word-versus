@@ -56,11 +56,12 @@ function blip() {
 // ---------- state helpers ----------
 const meOf = s => s.players.find(p => p.id === s.me);
 const othersOf = s => s.players.filter(p => p.id !== s.me);
-const isDone = p => p.solved || p.guesses.length >= 6;
+const cnt = p => p.count ?? p.guesses.length; // guesses locked in, including rows not revealed to us yet
+const isDone = p => p.solved || cnt(p) >= 6;
 function waitingOn(s) {
   const me = meOf(s);
   if (!me || isDone(me) || s.finished) return [];
-  return othersOf(s).filter(p => p.online && !p.solved && p.guesses.length < me.guesses.length);
+  return othersOf(s).filter(p => p.online && !p.solved && cnt(p) < me.guesses.length);
 }
 const canGuess = s => { const me = meOf(s); return !!me && !s.finished && !isDone(me) && waitingOn(s).length === 0; };
 const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -152,9 +153,10 @@ function renderStatus() {
     }
     const b = el('button', 'btn primary', 'Next round →'); b.id = 'nextBtn'; b.type = 'button'; b.onclick = nextRound;
     wrap.append(b); box.append(wrap);
+    if (s.answer) showDef($('#defn'), s.answer);
     return;
   }
-  finishedAt = 0;
+  finishedAt = 0; hideDef($('#defn'));
   const others = othersOf(s);
   if (isDone(me)) {
     const left = others.filter(p => p.online && !isDone(p)).map(p => p.name);
@@ -182,13 +184,15 @@ function renderOpps(anim) {
     }
     card.classList.toggle('off', !p.online);
     card.querySelector('.name').textContent = p.name;
-    const n = p.guesses.length;
-    card.querySelector('.st').textContent = p.solved ? `Solved in ${n}` : n >= 6 ? 'Out of guesses' : !p.online ? 'Away' : s.finished ? 'Sat this one out' : n ? `${n} of 6 played` : 'Thinking…';
+    const n = cnt(p), shown = p.guesses.length, open = s.finished || isDone(meOf(s));
+    card.querySelector('.st').textContent = p.solved ? `Solved in ${shown}` : n >= 6 && open ? 'Out of guesses' : !p.online ? 'Away' : s.finished ? 'Sat this one out'
+      : n > shown ? `Guess ${n} locked in` : n ? `${n} of 6 played` : 'Thinking…';
     const cells = card.querySelector('.mini').children;
     for (let i = 0; i < 30; i++) {
       const g = p.guesses[Math.floor(i / 5)], c = cells[i], m = g ? g.marks[i % 5] : '';
       if (!anim) c.classList.remove('wave');
       if (m) c.dataset.mark = m; else delete c.dataset.mark;
+      c.classList.toggle('lock', !g && Math.floor(i / 5) < n);
       c.textContent = g && g.word ? g.word[i % 5] : '';
     }
   });
@@ -225,6 +229,52 @@ function renderRecord() {
     r.title = k === 'x' ? `Missed: ${c}` : `Solved in ${k}: ${c}`;
   });
   $('#histSum').textContent = played ? `${played} played · ${Math.round(solved / played * 100)}% solved${solved ? ' · avg ' + (sum / solved).toFixed(1) : ''}` : 'Finish a round to start your record.';
+}
+
+// ---------- definition card ----------
+const defCache = {};
+const plain = h => new DOMParser().parseFromString(h || '', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+async function lookup(word) {
+  if (word in defCache) return defCache[word];
+  let out = null;
+  try {
+    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word));
+    if (r.ok) {
+      const cands = [];
+      for (const e of await r.json()) for (const m of e.meanings || []) (m.definitions || []).slice(0, 3).forEach(d => cands.push({ pos: m.partOfSpeech || '', def: d.definition, ex: d.example || '' }));
+      out = cands.find(c => c.def && c.ex) || cands.find(c => c.def) || null;
+    }
+  } catch {}
+  if (!out) try {
+    const r = await fetch('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(word));
+    if (r.ok) {
+      const cands = [];
+      for (const m of (await r.json()).en || []) (m.definitions || []).slice(0, 3).forEach(d => cands.push({ pos: (m.partOfSpeech || '').toLowerCase(), def: plain(d.definition), ex: plain((d.examples || [])[0]) }));
+      out = cands.find(c => c.def && c.ex) || cands.find(c => c.def) || null;
+    }
+  } catch {}
+  if (out) { out.def = out.def.slice(0, 260); out.ex = out.ex.slice(0, 200); }
+  return defCache[word] = out;
+}
+async function showDef(box, word) {
+  if (box.dataset.word === word) return;
+  box.dataset.word = word;
+  const d = await lookup(word);
+  if (box.dataset.word !== word) return;
+  const x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close definition'); x.onclick = () => hideDef(box, true);
+  const head = el('div'); head.append(el('span', 'w', word.toUpperCase())); if (d && d.pos) head.append(el('span', 'pos', d.pos));
+  const kids = [x, head];
+  if (d) { kids.push(el('p', '', d.def)); if (d.ex) kids.push(el('p', 'ex', '“' + d.ex + '”')); }
+  else kids.push(el('p', 'ex', 'No definition found for this one.'));
+  const a = el('a', '', 'More on Wiktionary ↗'); a.href = 'https://en.wiktionary.org/wiki/' + encodeURIComponent(word); a.target = '_blank'; a.rel = 'noopener';
+  const foot = el('p'); foot.append(a); kids.push(foot);
+  box.replaceChildren(...kids); box.classList.remove('out'); box.hidden = false;
+}
+function hideDef(box, keepWord) {
+  if (!keepWord) delete box.dataset.word;
+  if (box.hidden) return;
+  box.classList.add('out');
+  setTimeout(() => { if (box.classList.contains('out')) { box.hidden = true; box.classList.remove('out'); } }, 260);
 }
 
 // ---------- next-round sweep ----------
@@ -282,9 +332,9 @@ function nudges(prev, s) {
   othersOf(s).forEach(p => {
     const p0 = prev.players.find(q => q.id === p.id);
     if (!p0) { toast(`${p.name} joined the room`); return; }
-    const n = p.guesses.length;
-    if (n <= p0.guesses.length || !settings.nudge) return;
-    let msg = p.solved ? `${p.name} solved it in ${n}!` : n >= 6 ? `${p.name} is out of guesses` : `${p.name} locked in guess ${n}`;
+    const n = cnt(p);
+    if (n <= cnt(p0) || !settings.nudge) return;
+    let msg = p.solved ? `${p.name} solved it in ${n}!` : `${p.name} locked in guess ${n}`;
     if (canNow && !couldBefore) msg += ' — your move';
     toast(msg, 'nudge'); blip();
     if (navigator.vibrate) try { navigator.vibrate(40); } catch {}
@@ -416,13 +466,14 @@ function applyWatch(s) {
     }
     card.classList.toggle('off', !p.online);
     card.querySelector('.name').textContent = p.name;
-    const k = p.guesses.length, t = s.tally[p.id];
-    const st = p.solved ? `Solved in ${k}` : k >= 6 ? 'Out of guesses' : !p.online ? 'Away' : s.finished ? 'Sat this one out' : k ? `${k} of 6 played` : 'Thinking…';
+    const k = cnt(p), shown = p.guesses.length, t = s.tally[p.id];
+    const st = p.solved ? `Solved in ${shown}` : shown >= 6 ? 'Out of guesses' : k > shown ? `Guess ${k} locked in` : !p.online ? 'Away' : s.finished ? 'Sat this one out' : k ? `${k} of 6 played` : 'Thinking…';
     card.querySelector('.st').textContent = st + (t && t.played ? ` · ${t.w} won${t.t ? ', ' + t.t + ' tied' : ''}` : '');
     const tiles = card.querySelector('.wboard').children;
     for (let i = 0; i < 30; i++) {
       const g = p.guesses[Math.floor(i / 5)], c = i % 5;
       setTile(tiles[i], g ? g.word[c] : '', g ? g.marks[c] : '', c, !fresh && !newRound);
+      tiles[i].classList.toggle('lock', !g && Math.floor(i / 5) < k);
       if (newRound) { const tl = tiles[i]; tl.style.animationDelay = (c * 70 + Math.floor(i / 5) * 45) + 'ms'; void tl.offsetWidth; tl.classList.add('wave'); }
     }
   });
@@ -439,13 +490,15 @@ function renderWatchStatus() {
       head = w.length > 1 ? `Tie — ${list(w)} in ${best}` : `${w[0]} ${s.players.filter(isDone).length > 1 ? 'wins the round' : 'solved it'} in ${best}`;
     }
     box.append(head, el('span', 'word', (s.answer || '').toUpperCase()), el('small', '', 'Waiting for a player to start the next round'));
+    if (s.answer) showDef($('#wDefn'), s.answer);
     return;
   }
+  hideDef($('#wDefn'));
   const active = s.players.filter(p => p.online && !isDone(p));
   if (!active.length) { box.append(s.players.length ? 'Waiting for players to come back' : 'Waiting for players'); return; }
-  const min = Math.min(...active.map(p => p.guesses.length)), behind = active.filter(p => p.guesses.length === min);
+  const min = Math.min(...active.map(cnt)), behind = active.filter(p => cnt(p) === min);
   box.append(behind.length < active.length ? `Waiting on ${list(behind.map(p => p.name))}` : `Guess ${min + 1} of 6 in play`);
-  box.append(el('small', '', 'Spectator view — all letters shown'));
+  box.append(el('small', '', 'Spectator view — each row appears once everyone has locked it in'));
 }
 addEventListener('pagehide', () => { if (code && player && !watching) rpc('wv_leave', { p_secret: player.secret, p_code: code }, true).catch(() => {}); });
 addEventListener('pageshow', e => { if (e.persisted) refresh(); });
