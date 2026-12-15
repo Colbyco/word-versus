@@ -13,6 +13,7 @@ const store = {
 
 let player = store.get('wv_player', null);
 const settings = Object.assign({ nudge: true, sound: true }, store.get('wv_settings', {}));
+let watching = false, wState = null;
 let state = null, code = null, cur = '', busy = false, channel = null, pollT = null, finishedAt = 0, kbT = null, stT = null;
 
 // ---------- backend ----------
@@ -296,6 +297,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { do
 
 // ---------- actions ----------
 async function refresh() {
+  if (watching) return refreshWatch();
   if (!code || !player) return;
   try { applyState(await rpc('wv_state', { p_secret: player.secret, p_code: code })); } catch {}
 }
@@ -347,10 +349,12 @@ document.addEventListener('keydown', e => {
 });
 $('#kb').addEventListener('click', e => { const k = e.target.closest('.key'); if (k) { press(k.dataset.key); k.blur(); } });
 
-async function copyLink() {
-  const url = location.origin + location.pathname + '?room=' + code;
-  try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { prompt('Share this link', url); }
+async function copyLink(e, watch) {
+  const url = location.origin + location.pathname + '?room=' + code + (watch ? '&watch=1' : '');
+  try { await navigator.clipboard.writeText(url); toast(watch ? 'Spectator link copied' : 'Invite link copied'); } catch { prompt('Share this link', url); }
 }
+$('#wChip').onclick = e => copyLink(e, true);
+$('#watchCopy').onclick = e => copyLink(e, true);
 $('#roomChip').onclick = copyLink;
 
 // ---------- rooms ----------
@@ -370,14 +374,80 @@ async function enterRoom(joinCode) {
   $('#home').hidden = true; $('#game').hidden = false;
   buildBoard(); $('#opps').replaceChildren(); $('#hist').replaceChildren();
   applyState(s, true);
+  connect(true);
+  clearInterval(pollT); pollT = setInterval(refresh, 4000);
+}
+function connect(announce) {
   try {
     const client = window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: false } });
     channel = client.channel('wv:' + code, { config: { broadcast: { self: false } } });
-    channel.on('broadcast', { event: 'poke' }, refresh).subscribe(st => { if (st === 'SUBSCRIBED') poke(); });
+    channel.on('broadcast', { event: 'poke' }, refresh).subscribe(st => { if (st === 'SUBSCRIBED' && announce) poke(); });
   } catch { channel = null; }
-  clearInterval(pollT); pollT = setInterval(refresh, 4000);
 }
-addEventListener('pagehide', () => { if (code && player) rpc('wv_leave', { p_secret: player.secret, p_code: code }, true).catch(() => {}); });
+
+// ---------- spectator mode: every board, letters included, read-only ----------
+async function refreshWatch() { try { applyWatch(await rpc('wv_watch', { p_code: code })); } catch {} }
+async function enterWatch(c) {
+  const s = await rpc('wv_watch', { p_code: c });
+  watching = true; code = s.code; wState = null;
+  history.replaceState(null, '', '?room=' + code + '&watch=1');
+  $('#home').hidden = true; $('#watch').hidden = false; $('#wCode').textContent = code;
+  $('#wGrid').replaceChildren();
+  applyWatch(s);
+  connect(false);
+  clearInterval(pollT); pollT = setInterval(refreshWatch, 3000);
+}
+function applyWatch(s) {
+  const prev = wState;
+  if (prev && s.round < prev.round) return;
+  const fresh = !prev, newRound = !!prev && s.round > prev.round;
+  wState = s;
+  $('#wRound').textContent = 'Round ' + s.round;
+  const grid = $('#wGrid'), n = s.players.length;
+  grid.style.setProperty('--t', (n <= 2 ? 52 : n <= 4 ? 42 : 32) + 'px');
+  grid.querySelector('.lonely')?.remove();
+  if (!n) grid.append(el('div', 'lonely', 'Nobody has joined this room yet.'));
+  s.players.forEach(p => {
+    let card = grid.querySelector(`[data-id="${p.id}"]`);
+    if (!card) {
+      card = el('div', 'wcard'); card.dataset.id = p.id;
+      const b = el('div', 'wboard'); for (let i = 0; i < 30; i++) b.append(el('div', 'tile'));
+      card.append(el('div', 'name'), el('div', 'st'), b); grid.append(card);
+    }
+    card.classList.toggle('off', !p.online);
+    card.querySelector('.name').textContent = p.name;
+    const k = p.guesses.length, t = s.tally[p.id];
+    const st = p.solved ? `Solved in ${k}` : k >= 6 ? 'Out of guesses' : !p.online ? 'Away' : s.finished ? 'Sat this one out' : k ? `${k} of 6 played` : 'Thinking…';
+    card.querySelector('.st').textContent = st + (t && t.played ? ` · ${t.w} won${t.t ? ', ' + t.t + ' tied' : ''}` : '');
+    const tiles = card.querySelector('.wboard').children;
+    for (let i = 0; i < 30; i++) {
+      const g = p.guesses[Math.floor(i / 5)], c = i % 5;
+      setTile(tiles[i], g ? g.word[c] : '', g ? g.marks[c] : '', c, !fresh && !newRound);
+      if (newRound) { const tl = tiles[i]; tl.style.animationDelay = (c * 70 + Math.floor(i / 5) * 45) + 'ms'; void tl.offsetWidth; tl.classList.add('wave'); }
+    }
+  });
+  if (newRound) toast(`Round ${s.round} — go!`);
+  clearTimeout(stT); stT = setTimeout(renderWatchStatus, fresh || newRound ? 0 : 1000);
+}
+function renderWatchStatus() {
+  const s = wState, box = $('#wStatus'); box.replaceChildren();
+  if (s.finished) {
+    const solvers = s.players.filter(p => p.solved);
+    let head = 'Nobody got it';
+    if (solvers.length) {
+      const best = Math.min(...solvers.map(p => p.guesses.length)), w = solvers.filter(p => p.guesses.length === best).map(p => p.name);
+      head = w.length > 1 ? `Tie — ${list(w)} in ${best}` : `${w[0]} ${s.players.filter(isDone).length > 1 ? 'wins the round' : 'solved it'} in ${best}`;
+    }
+    box.append(head, el('span', 'word', (s.answer || '').toUpperCase()), el('small', '', 'Waiting for a player to start the next round'));
+    return;
+  }
+  const active = s.players.filter(p => p.online && !isDone(p));
+  if (!active.length) { box.append(s.players.length ? 'Waiting for players to come back' : 'Waiting for players'); return; }
+  const min = Math.min(...active.map(p => p.guesses.length)), behind = active.filter(p => p.guesses.length === min);
+  box.append(behind.length < active.length ? `Waiting on ${list(behind.map(p => p.name))}` : `Guess ${min + 1} of 6 in play`);
+  box.append(el('small', '', 'Spectator view — all letters shown'));
+}
+addEventListener('pagehide', () => { if (code && player && !watching) rpc('wv_leave', { p_secret: player.secret, p_code: code }, true).catch(() => {}); });
 addEventListener('pageshow', e => { if (e.persisted) refresh(); });
 
 async function go(joinCode) {
@@ -389,6 +459,10 @@ async function go(joinCode) {
 }
 $('#createBtn').onclick = () => go(null);
 $('#joinBtn').onclick = () => { const c = $('#codeIn').value.trim(); if (c.length < 5) return toast('Enter the 5-letter room code'); go(c); };
+$('#watchBtn').onclick = async () => {
+  const c = $('#codeIn').value.trim(); if (c.length < 5) return toast('Enter the 5-letter room code');
+  try { await enterWatch(c); } catch (e) { toast(nice(e)); }
+};
 $('#codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#joinBtn').click(); });
 $('#nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') (invited ? $('#joinBtn') : $('#createBtn')).click(); });
 
@@ -422,7 +496,9 @@ const invited = (new URLSearchParams(location.search).get('room') || '').toUpper
     try { const who = await rpc('wv_whoami', { p_secret: player.secret }); if (!who) { player = null; localStorage.removeItem('wv_player'); } else { player.name = who.name; player.id = who.id; } } catch {}
   }
   if (player) $('#nameIn').value = player.name;
-  if (invited) {
+  if (invited && new URLSearchParams(location.search).has('watch')) {
+    try { await enterWatch(invited); return; } catch (e) { toast(nice(e)); history.replaceState(null, '', location.pathname); }
+  } else if (invited) {
     $('#codeIn').value = invited;
     if (player) { try { await enterRoom(invited); return; } catch (e) { toast(nice(e)); history.replaceState(null, '', location.pathname); } }
     else { const p = $('#invite'); p.hidden = false; p.textContent = `You've been challenged in room ${invited}. Pick a name and hit Join.`; }

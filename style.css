@@ -30,6 +30,7 @@ input:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{o
 .or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
 .or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
 .joinrow{display:flex;gap:8px}
+.card .joinrow .btn{padding:11px 12px}
 #codeIn{text-transform:uppercase;letter-spacing:.3em;font-weight:800;text-align:center}
 .invite{margin:0;padding:10px 12px;border-radius:12px;background:#231f45;border:1px solid #3d3580;font-size:14px}
 .how{list-style:none;padding:0;margin:6px 0 0;color:var(--muted);font-size:14px;display:grid;gap:6px;max-width:44ch}
@@ -111,6 +112,18 @@ header{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:
 .mini i{width:22px;height:22px;border-radius:5px;background:#0e0f18;border:1px solid var(--line);display:grid;place-items:center;font:800 11px/1 inherit;font-style:normal;text-transform:uppercase;color:#fff;transition:background .3s,border-color .3s}
 .mini i[data-mark]{background:var(--face);border-color:var(--face)}
 .lonely{color:var(--muted);font-size:14px;border:1px dashed var(--line);border-radius:18px;padding:16px}
+
+/* spectator */
+#wStatus{text-align:center;padding:20px 16px 4px;font-size:18px;font-weight:700;min-height:66px}
+#wStatus .word{letter-spacing:.2em;color:var(--hit);margin:0 .5em}
+#wStatus small{display:block;color:var(--muted);font-weight:400;font-size:14px;margin-top:4px}
+#wGrid{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;padding:14px 16px 30px;--t:52px}
+.wcard{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px}
+.wcard .name{font-weight:700;display:flex;align-items:center;gap:8px;overflow:hidden;white-space:nowrap;max-width:calc(var(--t)*5 + 20px)}
+.wcard .name:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--hit);flex:none}
+.wcard.off .name:before{background:#565a78}
+.wcard .st{color:var(--muted);font-size:13px;margin:2px 0 10px}
+.wboard{display:grid;grid-template-columns:repeat(5,var(--t));gap:5px}
 
 /* toasts */
 #toasts{position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none;width:max-content;max-width:92vw}

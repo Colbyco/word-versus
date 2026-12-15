@@ -24,6 +24,7 @@
     <div class="joinrow">
       <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
       <button id="joinBtn" class="btn">Join</button>
+      <button id="watchBtn" class="btn" title="Watch this room without playing">Watch</button>
     </div>
   </div>
   <ul class="how">
@@ -66,12 +67,26 @@
   </div>
 </div>
 
+<div id="watch" hidden>
+  <header>
+    <a class="mark" href="./">WORD<span>VERSUS</span></a>
+    <span id="wRound" class="chip quiet">Round 1</span>
+    <span class="grow"></span>
+    <button id="wChip" class="chip" title="Copy spectator link">Spectating <b id="wCode"></b>
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M9 9h10v10H9zM5 15V5h10"/></svg>
+    </button>
+  </header>
+  <div id="wStatus" role="status" aria-live="polite"></div>
+  <div id="wGrid"></div>
+</div>
+
 <dialog id="settings">
   <form method="dialog">
     <h2>Settings</h2>
     <label class="row"><span>Nudge me when my opponent answers</span><input type="checkbox" id="setNudge" class="switch"></label>
     <label class="row"><span>Nudge sound</span><input type="checkbox" id="setSound" class="switch"></label>
     <label class="stack"><span>Display name</span><input id="setName" maxlength="16" spellcheck="false"></label>
+    <button type="button" id="watchCopy" class="btn">Copy spectator link</button>
     <details>
       <summary>Play as me on another device</summary>
       <p class="small">Your record is tied to this player key — no password needed. Copy it, then paste it on the other device.</p>
